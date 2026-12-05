@@ -13,7 +13,7 @@ function nexconsent_sanitize($input) {
     $input = is_array($input) ? $input : [];
     $current = nexconsent_options();
     // Unchecked boxes are not submitted.
-    foreach (['gtm_analytics', 'gtm_marketing', 'mailerlite', 'external_analytics', 'external_marketing', 'reject_button', 'reopen_button'] as $k) {
+    foreach (['gtm_analytics', 'gtm_marketing', 'mailerlite', 'external_analytics', 'external_marketing', 'reject_button', 'reopen_button', 'preselect'] as $k) {
         $input[$k] = empty($input[$k]) ? 0 : 1;
     }
     // Internal values never come from the form.
@@ -250,6 +250,7 @@ function nexconsent_settings_page() {
           <tr><th><?php esc_html_e('Buttons', 'nexconsent'); ?></th><td>
             <?php nexconsent_checkbox('reject_button', __('“Reject optional” next to “Accept all” (data protection authorities expect refusing to be as easy as accepting)', 'nexconsent')); ?>
             <?php nexconsent_checkbox('reopen_button', __('Small “Cookie settings” button in the corner after a choice, so visitors can change their mind (or put <code>[nexconsent_settings]</code> in the footer)', 'nexconsent')); ?>
+            <?php nexconsent_checkbox('preselect', __('Analytics and marketing switched on in “Settings” for visitors who have not chosen yet (nothing is allowed until they save; under GDPR, pre-ticked boxes are not valid consent on their own)', 'nexconsent')); ?>
           </td></tr>
           <tr><th><label for="nxc-theme"><?php esc_html_e('Colours', 'nexconsent'); ?></label></th><td>
             <select id="nxc-theme" name="nexconsent_options[theme]"><?php foreach (['blue' => __('Blue', 'nexconsent'), 'green' => __('Green', 'nexconsent'), 'custom' => __('Brand colour', 'nexconsent')] as $k => $v) : ?><option value="<?php echo esc_attr($k); ?>" <?php selected($o['theme'], $k); ?>><?php echo esc_html($v); ?></option><?php endforeach; ?></select>

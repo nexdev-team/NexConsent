@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.0.4
+- New setting **Banner → Buttons → preselect**: Analytics and Marketing start switched on in the “Settings” dialog for visitors who have not chosen yet. Nothing is allowed until the visitor presses Save or Accept, and a stored choice is always shown as it is. Off by default; turning it on never asks visitors again.
+
 ## 2.0.3
 - Fix: with “Who loads GTM: another service” and no other GTM snippet on the page, no tag fired, because GTM page view triggers need the `gtm.js` event of the standard snippet. NexConsent now sends that event once, after the page is parsed, and only if nothing else on the page sent it.
 

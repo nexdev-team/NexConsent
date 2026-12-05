@@ -19,7 +19,7 @@ function page(bridge, cookies, opts) {
   const html = `<!doctype html><html><head><script id="nxc-config" type="application/json">${JSON.stringify(config)}</script>
 ${opts.head || ''}<script>${core}</script></head><body><main>x</main>${opts.body || ''}
 <section id="nxc-banner" hidden><button data-nxc="accept">A</button><button data-nxc="reject">R</button><button data-nxc="open">S</button></section>
-<div id="nxc-overlay" hidden><section role="dialog" tabindex="-1"><input type="checkbox" data-nxc-choice="analytics"><input type="checkbox" data-nxc-choice="marketing"><button data-nxc="save">Save</button></section></div><button id="nxc-reopen" data-nxc="open" hidden>C</button>
+<div id="nxc-overlay"${opts.preselect ? ' data-nxc-preselect="1"' : ''} hidden><section role="dialog" tabindex="-1"><input type="checkbox" data-nxc-choice="analytics"><input type="checkbox" data-nxc-choice="marketing"><button data-nxc="save">Save</button></section></div><button id="nxc-reopen" data-nxc="open" hidden>C</button>
 <script>var wc_order_attribution={params:{allowTracking:false,lifetime:1e-5,session:30,base64:false,prefix:'wc_order_attribution_'},fields:{}};</script>
 ${bridge === 'builtin' ? `<script>${inlineBefore}</script>` : ''}
 <script>${sbjs}</script><script>${wcOA}</script><script>${ui}</script></body></html>`;
@@ -107,6 +107,22 @@ function check(name, cond, extra) { console.log((cond ? 'PASS ' : 'FAIL ') + nam
   await wait(300);
   w.document.getElementById('lnk').click(); await wait(20);
   check('#cookie-settings link opens the dialog', w.document.getElementById('nxc-overlay').hidden === false);
+
+  // 8b. Preselect: switches start on before a first choice, nothing granted until saved; a stored choice wins
+  w = page('builtin', [], { preselect: true }); await wait(300);
+  w.document.querySelector('#nxc-banner [data-nxc="open"]').click(); await wait(20);
+  const boxes = () => [...w.document.querySelectorAll('[data-nxc-choice]')].map(x => x.checked);
+  check('preselect: switches on when the dialog opens', boxes().every(Boolean), JSON.stringify(boxes()));
+  check('preselect: nothing granted before saving', w.NexConsent.get().analytics === false && w.NexConsent.get().marketing === false && w.NexConsent.get().decided === false);
+  w.document.querySelector('[data-nxc-choice="marketing"]').checked = false;
+  w.document.querySelector('[data-nxc="save"]').click(); await wait(20);
+  check('preselect: visitor can untick before saving', w.NexConsent.get().analytics === true && w.NexConsent.get().marketing === false);
+  w = page('builtin', [consentCookie(false)], { preselect: true }); await wait(300);
+  w.NexConsent.open(); await wait(20);
+  check('preselect: stored choice shown, not the preselection', boxes()[0] === true && boxes()[1] === false, JSON.stringify(boxes()));
+  w = page('builtin'); await wait(300);
+  w.NexConsent.open(); await wait(20);
+  check('preselect off: switches start off', boxes().every(x => !x));
 
   // 9. GTM loaded once only
   const gtmTags = win => [...win.document.querySelectorAll('script[src*="gtm.js"]')].length;

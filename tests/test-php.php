@@ -170,6 +170,14 @@ check('markup: box position, reject and reopen buttons', strpos($html, 'nxc nxc-
 check('markup: privacy policy linked when no cookie policy is set', strpos($html, 'https://shop.example.com/privacy-policy/') !== false);
 check('markup: blocked script printed', strpos($html, '<script type="text/plain" data-nxc-category="marketing">fbq()</script>') !== false);
 check('markup: no trace of the old name', stripos($html, 'cpc') === false && stripos($html, 'cpap') === false);
+check('preselect off by default: switches start off', strpos($html, 'data-nxc-preselect') === false && strpos($html, 'data-nxc-choice="analytics" checked') === false);
+$v_pre = nexconsent_config()['version'];
+$GLOBALS['opts']['nexconsent_options']['preselect'] = 1;
+$pre = footer();
+check('preselect on: both switches start checked', strpos($pre, 'data-nxc-preselect="1"') !== false && strpos($pre, 'data-nxc-choice="analytics" checked') !== false && strpos($pre, 'data-nxc-choice="marketing" checked') !== false);
+check('preselect never changes the consent version', nexconsent_config()['version'] === $v_pre);
+check('preselect saved from the form, unchecked = off', nexconsent_sanitize(['preselect' => '1'])['preselect'] === 1 && nexconsent_sanitize([])['preselect'] === 0);
+$GLOBALS['opts']['nexconsent_options']['preselect'] = 0;
 $GLOBALS['opts']['nexconsent_options']['title'] = '"><script>alert(1)</script>';
 check('security: custom text is escaped', strpos(footer(), '<script>alert(1)') === false);
 

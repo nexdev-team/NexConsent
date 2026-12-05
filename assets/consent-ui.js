@@ -9,8 +9,9 @@
   function open() {
     if (!overlay.hidden) return;
     previousFocus = d.activeElement; oldOverflow = d.body.style.overflow;
-    var state = api.get();
-    overlay.querySelectorAll('[data-nxc-choice]').forEach(function (input) { input.checked = state[input.getAttribute('data-nxc-choice')]; });
+    var state = api.get(), preselect = !state.decided && overlay.getAttribute('data-nxc-preselect') === '1';
+    // Before a first choice, the site may start the optional switches on; a stored choice always wins.
+    overlay.querySelectorAll('[data-nxc-choice]').forEach(function (input) { input.checked = preselect || state[input.getAttribute('data-nxc-choice')]; });
     overlay.hidden = false; d.body.style.overflow = 'hidden'; dialog.focus();
   }
   function close() {

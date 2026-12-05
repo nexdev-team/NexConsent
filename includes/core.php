@@ -27,6 +27,8 @@ function nexconsent_defaults() {
         'policy_url' => '', 'revision' => '1', 'bridge' => 'auto',
         'theme' => 'blue', 'accent' => '#1e73be', 'position' => 'bar',
         'reject_button' => 1, 'reopen_button' => 1,
+        // Analytics / marketing switches start on in the settings dialog. Nothing is granted until the visitor saves.
+        'preselect' => 0,
         // Internal: not shown in the settings form.
         'cookie_name' => 'nexconsent', 'legacy' => 0,
     ];
@@ -107,7 +109,7 @@ function nexconsent_clean(array $in) {
         'cookie_name' => preg_match('/^[A-Za-z0-9_]{1,64}$/', (string) ($in['cookie_name'] ?? '')) ? $in['cookie_name'] : $d['cookie_name'],
         'legacy' => empty($in['legacy']) ? 0 : 1,
     ];
-    foreach (['gtm_analytics', 'gtm_marketing', 'mailerlite', 'external_analytics', 'external_marketing', 'reject_button', 'reopen_button'] as $k) $out[$k] = $flag($k);
+    foreach (['gtm_analytics', 'gtm_marketing', 'mailerlite', 'external_analytics', 'external_marketing', 'reject_button', 'reopen_button', 'preselect'] as $k) $out[$k] = $flag($k);
     foreach (NEXCONSENT_TEXT_KEYS as $k) {
         $value = $k === 'body' ? sanitize_textarea_field($in[$k] ?? '') : sanitize_text_field($in[$k] ?? '');
         $out[$k] = mb_substr(trim($value), 0, $k === 'body' ? 600 : 80);
@@ -455,7 +457,7 @@ add_action('wp_footer', function () {
     </div>
   </div>
 </section>
-<div id="nxc-overlay" class="nxc-overlay" hidden>
+<div id="nxc-overlay" class="nxc-overlay"<?php echo $o['preselect'] ? ' data-nxc-preselect="1"' : ''; ?> hidden>
   <section class="nxc-dialog" role="dialog" aria-modal="true" aria-labelledby="nxc-dialog-title" tabindex="-1">
     <div class="nxc-dialog-head"><h2 id="nxc-dialog-title"><?php echo esc_html($t['change']); ?></h2>
       <button type="button" class="nxc-close" data-nxc="close" aria-label="<?php echo esc_attr($t['close']); ?>">×</button>
@@ -464,7 +466,7 @@ add_action('wp_footer', function () {
     <div class="nxc-category"><strong><?php echo esc_html($t['necessary']); ?></strong><span class="nxc-locked"><?php echo esc_html($t['always']); ?></span><p><?php echo esc_html($t['necessary_desc']); ?></p></div>
     <?php foreach (nexconsent_categories() as $key) : ?>
     <div class="nxc-category"><label for="nxc-<?php echo esc_attr($key); ?>"><strong><?php echo esc_html($t[$key]); ?></strong></label>
-      <input type="checkbox" id="nxc-<?php echo esc_attr($key); ?>" data-nxc-choice="<?php echo esc_attr($key); ?>" aria-describedby="nxc-<?php echo esc_attr($key); ?>-desc">
+      <input type="checkbox" id="nxc-<?php echo esc_attr($key); ?>" data-nxc-choice="<?php echo esc_attr($key); ?>"<?php echo $o['preselect'] ? ' checked' : ''; ?> aria-describedby="nxc-<?php echo esc_attr($key); ?>-desc">
       <p id="nxc-<?php echo esc_attr($key); ?>-desc"><?php echo esc_html($t[$key . '_desc']); ?></p>
     </div>
     <?php endforeach; ?>
