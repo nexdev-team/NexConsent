@@ -1,13 +1,10 @@
-name: Release
+name: Publish NexConsent 2.0.5
 
-# Push a tag like v1.3.1 whose number matches "Version:" in nexconsent.php.
-# The workflow runs the tests, builds nexconsent.zip (top folder "nexconsent/")
-# and publishes a GitHub release. Sites running NexConsent pick it up as a normal
-# WordPress update (Dashboard → Updates) within 6 hours, or at once with
-# "Check for updates" on the Plugins screen.
+# Scoped to this release branch. Build the verified main commit, including its
+# original tests and distribution rules, and point the release tag at that commit.
 on:
   push:
-    tags: ['v*.*.*']
+    branches: ['release/v2.0.5']
 
 permissions:
   contents: write
@@ -17,10 +14,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 8c97f812aa3f469efc34089d31ead4514d0ffac1
+          persist-credentials: false
 
       - name: Check version matches tag
         run: |
-          TAG="${GITHUB_REF_NAME#v}"
+          test "$(git rev-parse HEAD)" = "8c97f812aa3f469efc34089d31ead4514d0ffac1"
+          TAG="2.0.5"
           HEADER=$(grep -m1 -E '^ \* Version:' nexconsent.php | awk '{print $3}')
           CONST=$(grep -m1 -E "const NEXCONSENT_VERSION" nexconsent.php | sed -E "s/.*'([^']+)'.*/\1/")
           echo "tag=$TAG header=$HEADER const=$CONST"
@@ -52,6 +53,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" nexconsent.zip \
-            --title "NexConsent ${GITHUB_REF_NAME#v}" \
-            --notes-file <(awk "/^## ${GITHUB_REF_NAME#v}/{f=1;next}/^## /{f=0}f" CHANGELOG.md)
+          test "$(gh api repos/nexdev-team/NexConsent/commits/main --jq .sha)" = "8c97f812aa3f469efc34089d31ead4514d0ffac1"
+          gh release create v2.0.5 nexconsent.zip --target 8c97f812aa3f469efc34089d31ead4514d0ffac1 \
+            --title "NexConsent 2.0.5" \
+            --notes-file <(awk "/^## 2.0.5/{f=1;next}/^## /{f=0}f" CHANGELOG.md)
