@@ -182,28 +182,119 @@
     }
     load();
     pushEvent('update');
+    measureScreen();
     return true;
   }
-  w.gtag('consent', 'default', signals());
-  w.gtag('set', 'ads_data_redaction', true);
-  var existing = read();
+  // Filter BEFORE a consumer sees a message. GTM typically saves the current push,
+  // installs its own and processes messages before delegating to the saved method.
+  var commerce = /^(view_item_list|select_item|view_item|add_to_cart|view_cart|remove_from_cart|begin_checkout|add_billing_info|add_payment_info|add_shipping_info|purchase|refund|payment_failed|login|abandon_cart|abandon_checkout|user_data|page_view)$/;
+  var blocked = {}, screen = '', page = w.location.pathname + w.location.search;
+  // Tag Pilot can attach enhanced-conversion data to an ordinary purchase. Keep
+  // a permitted sale for Analytics without handing the customer's details to GTM.
+  function withoutUserData(data) {
+    if (!data || !data.user_data) return data;
+    var copy = Object.assign({}, data);
+    delete copy.user_data;
+    return copy;
+  }
+  function messageForConsent(item) {
+    if (!item || typeof item !== 'object') return item;
+    // gtag queues its arguments object, while WooCommerce normally pushes an object.
+    var command = item[0], name = command === 'event' ? item[1] : item.event;
+    var permit = state.analytics || state.marketing;
+    if (name === 'view_item' || name === 'begin_checkout') {
+      // Remember only the kind of screen, never a blocked payload or a visitor action.
+      screen = permit ? '' : name;
+    } else if (screen === 'begin_checkout' && (name === 'add_to_cart' || name === 'remove_from_cart')) {
+      // The cart rendered at page load can no longer describe this checkout.
+      screen = '';
+    }
+    if (!permit && (item.ecommerce || commerce.test(name || '') ||
+        (command === 'event' && item[2] && item[2].ecommerce) ||
+        (command === 'set' && (item[1] === 'ecommerce' ? item[2] : item[1] && item[1].ecommerce)))) return blocked;
+    if (state.marketing) return item;
+    if (name === 'user_data' || (command === 'set' && item[1] === 'user_data' && item[2])) return blocked;
+    if (command === 'event' || command === 'config' || command === 'set') {
+      var index = command === 'set' ? 1 : 2;
+      if (!item[index] || !item[index].user_data) return item;
+      // Preserve the Arguments type expected by gtag, and leave the caller's data untouched.
+      var args = Array.isArray(item) ? item.slice() : (function () { return arguments; }).apply(null, item);
+      args[index] = withoutUserData(item[index]);
+      return args;
+    }
+    if (item.user_data && !name && !item.ecommerce) return blocked;
+    var safe = withoutUserData(item);
+    if (item.ecommerce && item.ecommerce.user_data) {
+      safe = Object.assign({}, safe, { ecommerce: withoutUserData(item.ecommerce) });
+    }
+    return safe;
+  }
+  function guardLayer(layer) {
+    function wrap(next) {
+      return function () {
+        var kept = null;
+        for (var i = 0; i < arguments.length; i++) {
+          var safe = messageForConsent(arguments[i]);
+          if (!kept && safe !== arguments[i]) kept = Array.prototype.slice.call(arguments, 0, i);
+          if (kept && safe !== blocked) kept.push(safe);
+        }
+        if (kept && !kept.length) return layer.length;
+        return next.apply(this || layer, kept || arguments);
+      };
+    }
+    // Never replace the array or rewind the read position of an active container.
+    if (Array.isArray(layer) && !w.google_tag_manager) {
+      for (var i = 0; i < layer.length; i++) {
+        var safe = messageForConsent(layer[i]);
+        if (safe === blocked) layer.splice(i--, 1);
+        else if (safe !== layer[i]) layer[i] = safe;
+      }
+    }
+    var guarded = wrap(layer.push);
+    try {
+      Object.defineProperty(layer, 'push', {
+        configurable: true,
+        get: function () { return guarded; },
+        set: function (next) {
+          // Each wrapper must retain its own delegate, including when two containers load.
+          if (typeof next === 'function' && next !== guarded) guarded = wrap(next);
+        }
+      });
+    } catch (_) {
+      // A host may make push non-configurable. Do not break the banner in that case.
+      try { layer.push = guarded; } catch (ignored) {}
+    }
+  }
+
+  // Measure only the WooCommerce screen that is still open when analytics starts.
+  // A native event or a site's own consent listener takes precedence.
+  function measureScreen() {
+    if (!screen || !state.analytics || d.hidden) return;
+    if (page !== w.location.pathname + w.location.search) { screen = ''; return; }
+    var node = d.getElementById('nxc-woo-screen'), model;
+    if (!node) return;
+    try { model = JSON.parse(node.textContent); } catch (_) { return; }
+    if (!model || model.event !== screen || !Array.isArray(model.items) || !model.items.length) return;
+    var selector = screen === 'view_item' ? 'body.single-product .product' : 'form.checkout, .wc-block-checkout';
+    var current = d.querySelector(selector);
+    if (!current || current.closest('[hidden]')) { screen = ''; return; }
+    screen = '';
+    w.dataLayer.push({ ecommerce: null });
+    w.dataLayer.push({ event: model.event, ecommerce: { currency: model.currency, value: model.value, items: model.items } });
+  }
+
+  var defaults = signals(), existing = read();
   if (existing) {
     decided = true; consentTimestamp = existing.ts;
     state.analytics = config.categories.indexOf('analytics') !== -1 && existing.analytics;
     state.marketing = config.categories.indexOf('marketing') !== -1 && existing.marketing;
-    w.gtag('consent', 'update', signals());
   }
-  // Publish denial/restored choices before dependent scripts can read stale auxiliary permissions.
+  guardLayer(w.dataLayer);
+  // Denial must precede the update even when restoring a returning visitor.
+  w.gtag('consent', 'default', defaults);
+  w.gtag('set', 'ads_data_redaction', true);
+  if (existing) w.gtag('consent', 'update', signals());
   syncWordPress();
-  // WooCommerce events generated before consent must never be replayed on a later grant.
-  var ecommerceEvents = /^(view_item_list|select_item|view_item|add_to_cart|view_cart|remove_from_cart|begin_checkout|add_billing_info|add_payment_info|add_shipping_info|purchase|payment_failed|login|abandon_cart|abandon_checkout|user_data|page_view)$/;
-  var push = w.dataLayer.push;
-  w.dataLayer.push = function () {
-    var items = Array.prototype.slice.call(arguments).filter(function (item) {
-      return state.analytics || state.marketing || !item || !(item.ecommerce || ecommerceEvents.test(item.event || ''));
-    });
-    return push.apply(w.dataLayer, items);
-  };
   // Current state for GTM triggers of non-Google tags (see the GTM package in the plugin settings).
   pushEvent('ready');
   if (!state.analytics) cleanCookies('analytics');
@@ -229,10 +320,11 @@
     if (!state.analytics) cleanCookies('analytics');
     if (!state.marketing) cleanCookies('marketing');
     emit();
-    if (Object.keys(loaded).length) w.location.reload(); else load();
+    if (Object.keys(loaded).length) { screen = ''; w.location.reload(); } else { load(); measureScreen(); }
   }
   if (typeof w.addEventListener === 'function') w.addEventListener('focus', reconcile);
-  d.addEventListener('visibilitychange', function () { if (!d.hidden) reconcile(); });
+  w.addEventListener('pagehide', function () { screen = ''; });
+  d.addEventListener('visibilitychange', function () { if (!d.hidden) { reconcile(); measureScreen(); } });
   if (typeof w.setTimeout === 'function') {
     (function checkExpiry() {
       reconcile();
@@ -241,7 +333,7 @@
     })();
   }
   load();
-  d.addEventListener('DOMContentLoaded', function () { syncWordPress(); syncAttribution(); load(); }, { once: true });
+  d.addEventListener('DOMContentLoaded', function () { syncWordPress(); syncAttribution(); load(); measureScreen(); }, { once: true });
   // Cache plugins may delay footer scripts until load or first interaction: keep checking for a while.
   if (config.bridge === 'builtin' && typeof w.setInterval === 'function') {
     var tries = 0, timer = w.setInterval(function () {

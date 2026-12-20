@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.5
+- Keep the ecommerce consent check in front of GTM when a gateway or container replaces `dataLayer.push`. The check also covers queued messages and direct gtag event commands.
+- Preserve Analytics purchases without Tag Pilot’s enhanced-conversion `user_data` when marketing consent is off.
+- Measure the current Tag Pilot product or checkout once when a visitor grants Analytics on that screen. Previous cart clicks and purchases stay discarded. This uses the existing page and adds no network requests for product data.
+
 ## 2.0.4
 - New setting **Banner → Buttons → preselect**: Analytics and Marketing start switched on in the “Settings” dialog for visitors who have not chosen yet. Nothing is allowed until the visitor presses Save or Accept, and a stored choice is always shown as it is. Off by default; turning it on never asks visitors again.
 

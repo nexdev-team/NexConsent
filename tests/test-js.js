@@ -156,6 +156,106 @@ function check(name, cond, extra) { console.log((cond ? 'PASS ' : 'FAIL ') + nam
   check('external loader: no second gtm.js event when another snippet sent one', gtmEvents(w) === 1);
   w = page('builtin', [], { gtm: 'GTM-TEST1', gtmExternal: true }); await wait(300);
   check('external loader: gtm.js event also before consent (tags wait via Consent Mode)', gtmEvents(w) === 1 && gtmTags(w) === 0);
+  // 10. Simulate GTM observing pushes BEFORE it delegates to the method it replaced.
+  function consumer(win) {
+    const dl = win.dataLayer, previous = dl.push, seen = [];
+    dl.push = function (...messages) {
+      seen.push(...messages);
+      previous.apply(this, messages);
+      return false; // GTM may return a boolean instead of the array length.
+    };
+    return seen;
+  }
+  const names = items => items.map(x => x && (x.event || (x[0] === 'event' && x[1]))).filter(Boolean);
+  const sale = { event: 'purchase', ecommerce: { transaction_id: 'TEST', items: [{ item_id: 1 }] } };
+  w = page('builtin', [], { gtm: 'GTM-TEST1', gtmExternal: true,
+    head: '<script>window.original=window.dataLayer=[{event:"gtm.js"},{event:"purchase",ecommerce:{transaction_id:"TEST"}}]</script>' });
+  const a = consumer(w), b = consumer(w);
+  check('preloaded queue keeps its identity and bootstrap, drops a denied purchase', w.dataLayer === w.original && gtmEvents(w) === 1 && !names(w.dataLayer).includes('purchase'));
+  w.dataLayer.push(sale);
+  w.gtag('event', 'purchase', sale.ecommerce);
+  w.dataLayer.push(['event','add_to_cart',{}], {event:'user_data'}, {ecommerce:{items:[1]}});
+  w.gtag('set', 'user_data', {email:'test@example.invalid'});
+  w.gtag('set', 'ecommerce', sale.ecommerce);
+  w.gtag('set', {ecommerce:sale.ecommerce});
+  check('nothing sensitive reaches either late consumer', !a.length && !b.length);
+  const result = w.dataLayer.push({event:'start'}, sale, {ecommerce:null}, {event:'end'});
+  check('mixed push preserves allowed order, resets and return value', result === false && a.length === 3 && a[1].ecommerce === null && names(b).join() === 'start,end');
+  w.NexConsent.save({analytics:false,marketing:false});
+  w.dataLayer.push(sale);
+  check('explicit reject still passes Consent Mode but no purchases', a.some(x=>x[0]==='consent' && x[2].analytics_storage==='denied') && !names(b).includes('purchase'));
+  w.NexConsent.save({analytics:true,marketing:true});
+  check('grant cannot replay denied sales or clicks', !names(a).some(n => ['purchase','add_to_cart'].includes(n)));
+  w.dataLayer.push(sale);
+  check('new purchase delivered once through chained GTM consumers', [a,b,w.dataLayer].every(q=>names(q).filter(n=>n==='purchase').length===1));
+  w.NexConsent.save({analytics:false,marketing:false});
+  w.gtag('event','purchase',sale.ecommerce);
+  check('withdrawal blocks a new gtag purchase synchronously', names(a).filter(n=>n==='purchase').length===1);
+
+  w = page('builtin', [], {head:'<script>window.dataLayer=[]; window.early=[]; dataLayer.push=function(){early.push(...arguments);return Array.prototype.push.apply(this,arguments)}</script>'});
+  w.dataLayer.push(sale);
+  check('consumer installed before NexConsent also sees no purchase', !names(w.early).includes('purchase'));
+  w = page('builtin', [consentCookie(false)], {head:'<script>window.dataLayer=[{event:"purchase",ecommerce:{transaction_id:"OK"}}]</script>'});
+  check('valid stored choice preserves queued events', names(w.dataLayer).filter(n=>n==='purchase').length===1);
+
+  // Tag Pilot attaches user_data to a purchase. Analytics-only must still count it.
+  const enhanced = {event:'purchase',user_data:{email:'test@example.invalid'},ecommerce:{transaction_id:'OK',items:[{item_id:12}]}};
+  w = page('builtin',[consentCookie(false)]);
+  const analytics = consumer(w);
+  w.dataLayer.push(enhanced);
+  w.gtag('event','purchase',{...enhanced.ecommerce,user_data:enhanced.user_data});
+  w.gtag('set','user_data',enhanced.user_data);
+  w.dataLayer.push({event:'user_data',user_data:enhanced.user_data});
+  check('analytics-only retains each new purchase without enhanced data', analytics.length===2 &&
+    analytics[0].ecommerce.transaction_id==='OK' && analytics[1][2].transaction_id==='OK' &&
+    !JSON.stringify(analytics).includes('user_data') && !!enhanced.user_data && analytics[0]!==enhanced);
+  check('redacted gtag command is still Arguments', Object.prototype.toString.call(analytics[1])==='[object Arguments]');
+  w.NexConsent.save({analytics:true,marketing:true});
+  w.dataLayer.push(enhanced);
+  check('full consent leaves a permitted message intact', analytics[analytics.length-1]===enhanced);
+
+  // 11. Only an active WooCommerce screen can be measured afresh. No action history.
+  function shop(event, opts = {}) {
+    const markup = event === 'view_item' ? '<main class="product"></main>' : '<form class="checkout"></form>';
+    const context = {event, currency:'EUR', items:[{item_id:12,price:8,quantity:2}], value:16};
+    const win = page('builtin', [], {gtm:'GTM-TEST1',gtmExternal:true, body: markup+
+      '<script id="nxc-woo-screen" type="application/json">'+JSON.stringify(context)+'</script>'});
+    win.document.body.className = 'single-product';
+    const seen = consumer(win);
+    if (!opts.skip) win.dataLayer.push({event, ecommerce:{transaction_id:'NEVER',items:[{item_id:99}],user_data:{}}});
+    return {win,seen};
+  }
+  for (const event of ['view_item','begin_checkout']) {
+    const {win,seen} = shop(event);
+    if (event === 'view_item') win.dataLayer.push({event:'add_to_cart',ecommerce:{items:[1]}}, sale);
+    win.NexConsent.save({analytics:false,marketing:false});
+    check(event+': no screen payload on rejection', !names(seen).includes(event));
+    win.NexConsent.save({analytics:true,marketing:false});
+    win.NexConsent.save({analytics:true,marketing:false});
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    const records=seen.filter(x=>x.event===event);
+    check(event+': exactly one current screen after a late grant', records.length===1 && records[0].ecommerce.items[0].item_id===12 && records[0].ecommerce.value===16 && records[0].ecommerce.currency==='EUR' && !JSON.stringify(records).includes('NEVER'));
+    check(event+': never recreate a sale or cart addition', !names(seen).some(n=>['purchase','add_to_cart'].includes(n)));
+    check(event+': consent update precedes page measurement', seen.findIndex(x=>x[0]==='consent' && x[2].analytics_storage==='granted') < seen.indexOf(records[0]));
+  }
+  for (const change of ['route','missing','hidden','no source','cart changed','page left','form hidden','custom integration']) {
+    const {win,seen}=shop('begin_checkout',{skip:change==='no source'});
+    if (change==='route') win.history.pushState({},'', '/other/');
+    if (change==='cart changed') win.dataLayer.push({event:'remove_from_cart',ecommerce:{items:[1]}});
+    if (change==='page left') win.dispatchEvent(new win.Event('pagehide'));
+    if (change==='form hidden') win.document.querySelector('form.checkout').hidden=true;
+    if (change==='missing') win.document.querySelector('form.checkout').remove();
+    if (change==='hidden') Object.defineProperty(win.document,'hidden',{value:true,configurable:true});
+    if (change==='custom integration') win.NexConsent.onChange(()=>win.dataLayer.push({event:'begin_checkout',ecommerce:{items:[{item_id:17}]}}));
+    win.NexConsent.save({analytics:true,marketing:false});
+    const rows=seen.filter(x=>x.event==='begin_checkout');
+    check('checkout guard: '+change, change==='custom integration' ? rows.length===1 && rows[0].ecommerce.items[0].item_id===17 : !rows.length);
+    if (change==='hidden') {
+      Object.defineProperty(win.document,'hidden',{value:false});
+      win.document.dispatchEvent(new win.Event('visibilitychange'));
+      check('hidden screen waits until visible', seen.filter(x=>x.event==='begin_checkout').length===1);
+    }
+  }
   console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
   process.exit(fails ? 1 : 0);
 })();

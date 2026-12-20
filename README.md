@@ -4,13 +4,13 @@
 
 Lightweight, first-party cookie consent for WordPress and WooCommerce.
 
-- **Google Consent Mode v2.** Google Tag Manager or GA4 load only after consent, with the right default and update signals.
+- **Google Consent Mode v2.** The built-in loader waits for consent. Sites with an external Google tag gateway get default and update signals without a second container.
 - **Blocks any other tracker until consent.** Paste the Meta Pixel, TikTok, Clarity or Hotjar code into the settings and it runs only after the visitor agrees.
 - **Works on install.** It finds the GTM / GA4 ID, the cookie policy page, the theme colour, other cookie banners and trackers that load without consent.
 - **WooCommerce aware.** Order attribution (`sbjs_*`) starts only after marketing consent, either through the [WP Consent API](https://wordpress.org/plugins/wp-consent-api/) or built in.
 - **Translated.** English, Greek and Bulgarian are bundled. Other languages come from the site language through Polylang, WPML, Loco Translate or a `.po` file.
 - **White label.** Agencies can rename it, remove the credit and turn off update checks from `wp-config.php`.
-- **No account, no CDN, no tracking of its own.** About 17 KB of JavaScript and 6 KB of CSS, all served from your own site. Cached pages stay correct because the choice lives in the visitor's browser.
+- **No account, no CDN, no tracking of its own.** About 23 KB of JavaScript and 6 KB of CSS, all served from your own site. Cached pages stay correct because the choice lives in the visitor's browser.
 
 ## Install
 
@@ -18,7 +18,7 @@ Lightweight, first-party cookie consent for WordPress and WooCommerce.
 2. WordPress → Plugins → Add New → Upload Plugin → choose the zip → Activate.
 3. Open **Settings → NexConsent** and check what it found.
 
-Remove any other cookie banner (CookieYes, Cookiebot, Complianz…). Also remove any plugin or theme snippet that loads the same GTM container: NexConsent must be the only thing that loads GTM, so it can wait for consent.
+Remove any other cookie banner (CookieYes, Cookiebot, Complianz…). Use one GTM loader. If a CDN, gateway or another plugin loads GTM, select **Another service** under **Who loads GTM** and check the consent settings of every tag.
 
 With no tracking configured, NexConsent shows no banner and loads nothing on the front end.
 
@@ -59,6 +59,14 @@ Go to Settings → NexConsent → **Download GTM package**. Then in Tag Manager:
 Google tags (GA4, Google Ads, Conversion Linker) need no change. For other tags (Meta, Clarity, Hotjar…), replace the *All Pages* trigger with *Consent - Analytics allowed* or *Consent - Marketing allowed*.
 
 The data layer receives `nexconsent_ready` on every page and `nexconsent_update` after each choice. Both carry `nexconsent_analytics` and `nexconsent_marketing` (true/false).
+
+### WooCommerce and consent
+
+NexConsent filters ecommerce messages before a tag manager reads them through `dataLayer.push`. With both optional categories denied, it discards those messages, including `gtag('event', 'purchase', …)`. With Analytics alone, a purchase can be measured without Tag Pilot’s `user_data` field. Granting consent never replays past purchases or cart clicks.
+
+With Tag Pilot for WooCommerce, a visitor can accept Analytics while still viewing the product or checkout. If the original screen event was blocked, NexConsent measures that visible screen once using product or cart information rendered by WooCommerce. It skips order confirmations, payment links and empty carts. Existing integrations that emit the screen during the consent change take precedence. The cart integration remains responsible for confirming successful additions.
+
+An external container may still send [Consent Mode signals without cookies](https://developers.google.com/tag-platform/security/concepts/consent-mode). Apply the right consent checks to each destination, especially when only one category is granted. NexConsent cannot recall data already sent before it loaded or filter requests that bypass the data layer. Keep its bootstrap ahead of trackers and preserve the original `window.dataLayer` array.
 
 ## For developers
 

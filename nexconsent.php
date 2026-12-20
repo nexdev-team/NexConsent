@@ -3,7 +3,7 @@
  * Plugin Name: NexConsent
  * Plugin URI: https://github.com/nexdev-team/NexConsent
  * Description: Lightweight, first-party cookie consent for WordPress and WooCommerce. Google Consent Mode v2, script blocking, WP Consent API, no subscriptions and no CDN.
- * Version: 2.0.4
+ * Version: 2.0.5
  * Author: NexDev
  * Author URI: https://nexdev.gr
  * Requires at least: 6.2
@@ -29,10 +29,11 @@ if (defined('CPC_VERSION')) {
     return;
 }
 
-const NEXCONSENT_VERSION = '2.0.4';
+const NEXCONSENT_VERSION = '2.0.5';
 const NEXCONSENT_FILE = __FILE__;
 
 require_once __DIR__ . '/includes/core.php';
+require_once __DIR__ . '/includes/woocommerce.php';
 require_once __DIR__ . '/includes/palette.php';
 require_once __DIR__ . '/includes/branding.php';
 require_once __DIR__ . '/includes/updater.php';
