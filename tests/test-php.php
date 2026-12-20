@@ -266,6 +266,59 @@ nexconsent_latest_release(true);
 $tr = apply_filters('pre_set_site_transient_update_plugins', (object) ['response' => [], 'no_update' => []]);
 check('older release not offered', count($tr->response) === 0);
 
+/* 13. Only enabled, current WooCommerce screens. No history or customer data. */
+function is_product() { return $GLOBALS['screen'] === 'product'; }
+function is_checkout() { return $GLOBALS['screen'] === 'checkout'; }
+function is_order_received_page() { return $GLOBALS['received'] ?? false; }
+function is_wc_endpoint_url($slug) { return $slug === 'order-pay' && !empty($GLOBALS['pay']); }
+function get_queried_object_id() { return 412; }
+function get_woocommerce_currency() { return 'EUR'; }
+function wc_get_product($id) {
+    return new class {
+        function get_name() { return 'A </script> & B'; }
+        function get_price() { return '445'; }
+        function get_id() { return 412; }
+    };
+}
+function wc_get_price_excluding_tax($product) { return 370.833333; }
+function WC() { return $GLOBALS['wc']; }
+function screen_html() { ob_start(); nexconsent_woo_screen(); return ob_get_clean(); }
+function model_from_html($html) {
+    preg_match('~<script id="nxc-woo-screen" type="application/json">(.*?)</script>~s', $html, $m);
+    return json_decode($m[1] ?? '', true);
+}
+set_opts(['gtm_id' => 'GTM-TEST12', 'gtm_analytics' => 1]);
+$GLOBALS['is_admin'] = false;
+$GLOBALS['screen'] = 'product';
+$hook = 'gtm_ecommerce_woo_event_after_processing';
+foreach (['purchase','add_to_cart','begin_checkout'] as $name) {
+    $input = ['event'=>$name, 'ecommerce'=>['items'=>[['item_id'=>99]]]];
+    check('Woo: ignore ' . $name . ' on product page', apply_filters($hook, $input) === $input &&
+        !in_array('nexconsent_woo_screen', $GLOBALS['actions']['wp_footer'], true));
+}
+$input = ['event'=>'view_item','ecommerce'=>['transaction_id'=>'IGNORE','items'=>[['item_id'=>99,'customer'=>'IGNORE']]]];
+check('Woo: leave the producer unchanged', apply_filters($hook,$input) === $input &&
+    in_array('nexconsent_woo_screen', $GLOBALS['actions']['wp_footer'], true));
+$html = screen_html();
+$view = model_from_html($html);
+check('Woo: fresh product fields, escaped HTML, no stale item or order data', $view['event'] === 'view_item'
+    && $view['items'][0]['item_id'] === 412 && $view['value'] === 370.83 && $view['currency'] === 'EUR'
+    && substr_count($html,'</script>') === 1 && strpos($html,'IGNORE') === false);
+$GLOBALS['screen'] = 'checkout';
+$GLOBALS['wc'] = (object) ['cart'=>new class {
+    public $rows = [];
+    function get_cart() { return $this->rows; }
+}];
+check('Woo: empty checkout has no model', screen_html() === '');
+WC()->cart->rows[] = ['quantity'=>2, 'data'=>wc_get_product(412), 'line_subtotal'=>'741.67', 'custom'=>'PRIVATE'];
+$cart = model_from_html(screen_html());
+check('Woo: quantity and net subtotal match the cart', $cart['event']==='begin_checkout' && $cart['value']===741.67
+    && $cart['items'][0]['quantity']===2 && $cart['items'][0]['price']===370.835 && strpos(screen_html(),'PRIVATE')===false);
+$GLOBALS['received'] = true;
+check('Woo: never run on the order confirmation', screen_html() === '');
+$GLOBALS['received'] = false; $GLOBALS['pay'] = true;
+check('Woo: never run on the pay-for-order endpoint', screen_html() === '');
+
 echo $fails ? "\n$fails FAILED\n" : "\nALL PASSED\n";
 $sub = 0; passthru('NO_WOO=1 ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__), $sub);
 exit($fails || $sub ? 1 : 0);
